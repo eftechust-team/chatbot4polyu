@@ -1,401 +1,336 @@
-// Chatbot JavaScript - handles food input, API calls, and UI updates
+// Intake-focused chatbot: collects day, name, age, meal photo, and description
 
-class NutritionChatbot {
+class MealIntakeChatbot {
     constructor() {
-        this.dailyNutrition = {
-            carbs: 0,
-            protein: 0,
-            fat: 0
-        };
-        this.userInfo = {};
-        this.profiles = [];
-        this.lastProfileId = null;
-        this.conversationHistory = [];
-        this.init();
-    }
-
-    init() {
-        // DOM elements
         this.messagesContainer = document.getElementById('messages-container');
-        this.foodInput = document.getElementById('food-input');
-        this.foodInputForm = document.getElementById('food-input-form');
-        this.userInfoForm = document.getElementById('user-info-form');
-        this.analyzeBtn = document.getElementById('analyze-btn');
-        this.undoBtn = document.getElementById('undo-btn');
-        this.clearBtn = document.getElementById('clear-btn');
-        this.profileSelect = document.getElementById('profile-select');
-        this.saveProfileBtn = document.getElementById('save-profile-btn');
-        this.renameProfileBtn = document.getElementById('rename-profile-btn');
-        this.deleteProfileBtn = document.getElementById('delete-profile-btn');
+        this.chatForm = document.getElementById('chat-input-form');
+        this.chatInput = document.getElementById('chat-input');
+        this.imageInput = document.getElementById('image-input');
+        this.restartBtn = document.getElementById('restart-btn');
+        this.uploadBtn = document.getElementById('upload-btn');
+        this.profilesList = document.getElementById('profiles-list');
+        this.clearProfilesBtn = document.getElementById('clear-profiles-btn');
 
-        // Counters
-        this.carbsDisplay = document.getElementById('carbs-total');
-        this.proteinDisplay = document.getElementById('protein-total');
-        this.fatDisplay = document.getElementById('fat-total');
+        this.steps = [
+            {
+                id: 'day',
+                type: 'choice',
+                prompt: 'Which day are you logging?',
+                options: [
+                    { label: 'Day1', value: 'day1' },
+                    { label: 'Day2', value: 'day2' },
+                    { label: 'Day3', value: 'day3' }
+                ]
+            },
+            { id: 'name', type: 'text', prompt: 'What is your name?' },
+            { id: 'age', type: 'number', prompt: 'How old are you? (years)' },
+            { id: 'image', type: 'file', prompt: 'Please upload a photo of your meal.' },
+            { id: 'description', type: 'text', prompt: 'Briefly describe the meal in the photo. For example apple, 100g; egg, 2; steak, 10cm*10cm; rice, a fist' }
+        ];
 
-        // Event listeners
-        this.foodInputForm.addEventListener('submit', (e) => this.handleFoodInput(e));
-        this.userInfoForm.addEventListener('change', () => this.updateUserInfo());
-        this.analyzeBtn.addEventListener('click', () => this.handleAnalyze());
-        this.undoBtn.addEventListener('click', () => this.undoLast());
-        this.clearBtn.addEventListener('click', () => this.clearAll());
-        this.profileSelect.addEventListener('change', () => this.handleProfileSelect());
-        this.saveProfileBtn.addEventListener('click', () => this.handleSaveProfile());
-        this.renameProfileBtn.addEventListener('click', () => this.handleRenameProfile());
-        this.deleteProfileBtn.addEventListener('click', () => this.handleDeleteProfile());
+        this.answers = {};
+        this.imageFile = null;
+        this.currentStep = 0;
+        this.isSubmitting = false;
+        this.profiles = []; 
+        // Clarification state for description parsing
+        this.pendingClarifications = [];
+        this.clarifyIndex = -1;
+        this.partialDescriptionItems = [];
+        this.inClarificationMode = false;
 
-        // Load saved data from localStorage
-        this.loadSavedData();
-        
-        // Update button status based on loaded data
-        this.updateAnalyzeButtonStatus();
+        this.attachEvents();
+        this.loadProfiles();
+        this.startConversation();
     }
 
-    loadSavedData() {
-        const savedNutrition = localStorage.getItem('dailyNutrition');
-        const savedUserInfo = localStorage.getItem('userInfo');
-        const savedProfiles = localStorage.getItem('profiles');
-        const savedLastProfileId = localStorage.getItem('lastProfileId');
-
-        if (savedNutrition) {
-            this.dailyNutrition = JSON.parse(savedNutrition);
-            this.updateDisplay();
-        }
-
-        if (savedProfiles) {
-            try {
-                this.profiles = JSON.parse(savedProfiles);
-            } catch (err) {
-                console.error('Failed to parse profiles', err);
-                this.profiles = [];
-            }
-        }
-
-        if (savedLastProfileId) {
-            this.lastProfileId = savedLastProfileId || null;
-        }
-
-        // If we have a last profile, load it; otherwise fall back to plain userInfo storage
-        if (this.lastProfileId && this.getProfileById(this.lastProfileId)) {
-            this.loadProfile(this.lastProfileId, { silent: true });
-        } else if (savedUserInfo) {
-            this.userInfo = JSON.parse(savedUserInfo);
-            this.populateUserForm();
-        }
-
-        this.updateProfileSelect();
+    attachEvents() {
+        this.chatForm.addEventListener('submit', (e) => this.handleSubmit(e));
+        this.imageInput.addEventListener('change', (e) => this.handleFileSelected(e));
+        this.restartBtn.addEventListener('click', () => this.resetFlow());
+        if (this.uploadBtn) this.uploadBtn.addEventListener('click', () => this.imageInput.click());
+        if (this.profilesList) this.profilesList.addEventListener('click', (e) => this.handleProfileAction(e));
+        if (this.clearProfilesBtn) this.clearProfilesBtn.addEventListener('click', () => this.clearProfiles());
     }
 
-    saveData() {
-        localStorage.setItem('dailyNutrition', JSON.stringify(this.dailyNutrition));
-        localStorage.setItem('userInfo', JSON.stringify(this.userInfo));
-        localStorage.setItem('profiles', JSON.stringify(this.profiles));
-        localStorage.setItem('lastProfileId', this.lastProfileId || '');
+    startConversation() {
+        this.messagesContainer.innerHTML = '';
+        this.answers = {};
+        this.imageFile = null;
+        this.currentStep = 0;
+        this.isSubmitting = false;
+
+        this.addMessage("Hello! I'll guide you through five quick questions: day, name, age, a meal photo, and a short description. Let's start.");
+        this.askCurrentStep();
+        this.renderProfiles();
     }
 
-    getProfileById(id) {
-        return this.profiles.find(p => p.id === id);
+    askCurrentStep() {
+        const step = this.steps[this.currentStep];
+        if (!step) {
+            // All steps complete
+            this.submitEntry();
+            return;
+        }
+
+        if (step.type === 'choice') {
+            this.renderChoiceStep(step);
+        } else if (step.type === 'file') {
+            this.renderFileStep(step);
+        } else {
+            this.renderTextStep(step);
+        }
     }
 
-    updateProfileSelect() {
-        if (!this.profileSelect) return;
-        this.profileSelect.innerHTML = '<option value="">Select...</option>';
-        this.profiles.forEach(p => {
-            const opt = document.createElement('option');
-            opt.value = p.id;
-            opt.textContent = p.name;
-            this.profileSelect.appendChild(opt);
+    renderChoiceStep(step) {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'message bot-message';
+
+        const contentDiv = document.createElement('div');
+        contentDiv.className = 'message-content';
+
+        const choiceContent = document.createElement('div');
+        choiceContent.className = 'choice-content';
+
+        const prompt = document.createElement('p');
+        prompt.className = 'choice-prompt';
+        prompt.textContent = step.prompt;
+
+        const buttonsDiv = document.createElement('div');
+        buttonsDiv.className = 'choice-buttons';
+
+        step.options.forEach(option => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'choice-chip';
+            btn.textContent = option.label;
+            btn.onclick = () => {
+                // Remove active class from all buttons in this group
+                buttonsDiv.querySelectorAll('.choice-chip').forEach(b => {
+                    b.classList.remove('active');
+                });
+                // Add active class to clicked button
+                btn.classList.add('active');
+                
+                this.answers[step.id] = option.value;
+                // Show the Next button
+                nextBtn.style.display = 'inline-block';
+            };
+            buttonsDiv.appendChild(btn);
         });
 
-        if (this.lastProfileId) {
-            this.profileSelect.value = this.lastProfileId;
-        }
-    }
-
-    handleProfileSelect() {
-        const profileId = this.profileSelect.value;
-        if (!profileId) return;
-        this.loadProfile(profileId);
-    }
-
-    handleSaveProfile() {
-        // Ensure we have the latest form values
-        this.updateUserInfo();
-
-        const name = prompt('Save profile as:', 'My profile');
-        if (!name) return;
-
-        // Overwrite if a profile with the same name exists
-        const existing = this.profiles.find(p => p.name.toLowerCase() === name.toLowerCase());
-        if (existing) {
-            existing.data = { ...this.userInfo };
-            this.lastProfileId = existing.id;
-        } else {
-            const newProfile = {
-                id: `profile-${Date.now()}`,
-                name: name.trim(),
-                data: { ...this.userInfo },
-            };
-            this.profiles.push(newProfile);
-            this.lastProfileId = newProfile.id;
-        }
-
-        this.updateProfileSelect();
-        this.saveData();
-        this.addMessage(`💾 Saved profile "${name}".`, 'bot');
-    }
-
-    handleRenameProfile() {
-        const profileId = this.profileSelect.value;
-        if (!profileId) {
-            this.addMessage('⚠️ Select a profile to rename.', 'bot');
-            return;
-        }
-
-        const profile = this.getProfileById(profileId);
-        if (!profile) return;
-
-        const newName = prompt('Rename profile to:', profile.name);
-        if (!newName) return;
-
-        profile.name = newName.trim();
-        this.updateProfileSelect();
-        this.saveData();
-        this.addMessage(`✏️ Renamed profile to "${newName}".`, 'bot');
-    }
-
-    handleDeleteProfile() {
-        const profileId = this.profileSelect.value;
-        if (!profileId) {
-            this.addMessage('⚠️ Select a profile to delete.', 'bot');
-            return;
-        }
-
-        const profile = this.getProfileById(profileId);
-        if (!profile) return;
-
-        const ok = confirm(`Delete profile "${profile.name}"?`);
-        if (!ok) return;
-
-        this.profiles = this.profiles.filter(p => p.id !== profileId);
-        if (this.lastProfileId === profileId) {
-            this.lastProfileId = null;
-        }
-        this.profileSelect.value = '';
-        this.updateProfileSelect();
-        this.saveData();
-        this.addMessage(`🗑️ Deleted profile "${profile.name}".`, 'bot');
-    }
-
-    loadProfile(profileId, { silent = false } = {}) {
-        const profile = this.getProfileById(profileId);
-        if (!profile) return;
-        this.userInfo = { ...profile.data };
-        this.populateUserForm();
-        this.lastProfileId = profileId;
-        this.saveData();
-        this.updateAnalyzeButtonStatus();
-        if (!silent) {
-            this.addMessage(`📥 Loaded profile "${profile.name}".`, 'bot');
-        }
-    }
-
-    updateUserInfo() {
-        const formData = new FormData(this.userInfoForm);
-        this.userInfo = {
-            gender: formData.get('gender'),
-            age: formData.get('age'),
-            height: formData.get('height'),
-            weight: formData.get('weight'),
-            activity: formData.get('activity'),
-            diet: formData.get('diet'),
-            preference: formData.get('preference')
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'btn-primary choice-next-btn';
+        nextBtn.textContent = 'Next';
+        nextBtn.style.display = 'none';
+        nextBtn.onclick = () => {
+            this.currentStep++;
+            this.askCurrentStep();
         };
-        this.saveData();
-        this.updateAnalyzeButtonStatus();
+        buttonsDiv.appendChild(nextBtn);
+
+        choiceContent.appendChild(prompt);
+        choiceContent.appendChild(buttonsDiv);
+        contentDiv.appendChild(choiceContent);
+        messageDiv.appendChild(contentDiv);
+        this.messagesContainer.appendChild(messageDiv);
+        this.messagesContainer.scrollTop = this.messagesContainer.scrollHeight;
     }
 
-    populateUserForm() {
-        if (this.userInfo.gender) {
-            document.querySelector(`input[name="gender"][value="${this.userInfo.gender}"]`).checked = true;
-        }
-        if (this.userInfo.age) document.querySelector('input[name="age"]').value = this.userInfo.age;
-        if (this.userInfo.height) document.querySelector('input[name="height"]').value = this.userInfo.height;
-        if (this.userInfo.weight) document.querySelector('input[name="weight"]').value = this.userInfo.weight;
-        if (this.userInfo.activity) document.querySelector('select[name="activity"]').value = this.userInfo.activity;
-        if (this.userInfo.diet) document.querySelector('select[name="diet"]').value = this.userInfo.diet;
-        if (this.userInfo.preference) {
-            document.querySelector(`input[name="preference"][value="${this.userInfo.preference}"]`).checked = true;
-        }
+    renderFileStep(step) {
+        this.addMessage(step.prompt);
+        this.uploadBtn.style.display = 'block';
+        this.chatInput.style.display = 'none';
+        this.chatInput.value = '';
     }
 
-    async handleFoodInput(e) {
+    renderTextStep(step) {
+        this.addMessage(step.prompt);
+        this.uploadBtn.style.display = 'none';
+        this.chatInput.style.display = 'block';
+        this.chatInput.focus();
+        this.chatInput.placeholder = 'Type your answer here';
+    }
+
+    handleFileSelected(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        this.imageFile = file;
+        const url = URL.createObjectURL(file);
+
+        // Show preview in chat
+        const previewDiv = document.createElement('div');
+        previewDiv.className = 'image-preview';
+        const img = document.createElement('img');
+        img.src = url;
+        previewDiv.appendChild(img);
+
+        const caption = document.createElement('div');
+        caption.className = 'caption';
+        caption.textContent = '✓ Image selected';
+        previewDiv.appendChild(caption);
+
+        const msgDiv = this.addMessage('', 'user');
+        msgDiv.querySelector('.message-content').appendChild(previewDiv);
+        this.messagesContainer.scrollTop = this.messagesContainer.scrollHeight;
+
+        // Move to next step
+        this.answers['image'] = file.name;
+        this.currentStep++;
+        this.askCurrentStep();
+    }
+
+    handleSubmit(e) {
         e.preventDefault();
+        const input = this.chatInput.value.trim();
+        
+        if (!input) return;
 
-        const foodInput = this.foodInput.value.trim();
-        if (!foodInput) return;
-
-        // Add user message to chat
-        this.addMessage(foodInput, 'user');
-        this.foodInput.value = '';
-
-        // Check for direct macro input (e.g., "50g carbs", "+30g protein", "-20g fat")
-        const directMacroMatch = foodInput.match(/^([+-]?\d+(?:\.\d+)?)\s*g?\s*(carb|carbon|carbohydrate|protein|fat)s?$/i);
-        if (directMacroMatch) {
-            const amount = parseFloat(directMacroMatch[1]);
-            const macroType = directMacroMatch[2].toLowerCase();
-            
-            let macroName = '';
-            let nutrition = { carbs: 0, protein: 0, fat: 0 };
-            
-            if (macroType === 'carb' || macroType === 'carbon' || macroType === 'carbohydrate') {
-                nutrition.carbs = amount;
-                macroName = 'Carbohydrates';
-            } else if (macroType === 'protein') {
-                nutrition.protein = amount;
-                macroName = 'Protein';
-            } else if (macroType === 'fat') {
-                nutrition.fat = amount;
-                macroName = 'Fat';
-            }
-            
-            this.addFoodToDaily(nutrition);
-            
-            const actionText = amount >= 0 ? 'added' : 'removed';
-            const responseMsg = `✅ <strong>${macroName}</strong>
-            
-<div class="food-item-display">
-    <div class="food-name">${Math.abs(amount)}g ${actionText} directly</div>
-    <div class="nutrition-row">
-        <span>Carbs:</span>
-        <span>${nutrition.carbs}g</span>
-    </div>
-    <div class="nutrition-row">
-        <span>Protein:</span>
-        <span>${nutrition.protein}g</span>
-    </div>
-    <div class="nutrition-row">
-        <span>Fat:</span>
-        <span>${nutrition.fat}g</span>
-    </div>
-</div>
-
-Your daily totals have been updated. Keep tracking!`;
-            
-            this.addMessage(responseMsg, 'bot');
-            
-            // Add to conversation history
-            this.conversationHistory.push({
-                input: foodInput,
-                nutrition: { ...nutrition, food_name: macroName, quantity: amount, unit: 'g' },
-                timestamp: new Date()
-            });
-            
-            this.updateAnalyzeButtonStatus();
-            this.saveData();
+        // Handle clarification mode
+        if (this.inClarificationMode) {
+            this.handleClarificationInput(input);
             return;
         }
 
-        // Show loading state
-        const loadingMsg = this.addMessage('🔍 Searching USDA database...', 'bot', true);
+        const step = this.steps[this.currentStep];
+        if (!step) return;
+
+        // Validate input based on step type
+        if (step.type === 'number') {
+            const age = parseInt(input);
+            if (isNaN(age) || age < 1 || age > 120) {
+                this.addMessage('⚠️ Please enter a valid age between 1 and 120.', 'bot');
+                this.chatInput.value = '';
+                return;
+            }
+            this.answers[step.id] = age;
+        } else {
+            this.answers[step.id] = input;
+        }
+
+        // Show user answer
+        this.addMessage(input, 'user');
+        this.chatInput.value = '';
+
+        // If description step and needs clarification
+        if (step.id === 'description') {
+            this.processDescription(input);
+        } else {
+            this.currentStep++;
+            this.askCurrentStep();
+        }
+    }
+
+    processDescription(desc) {
+        const items = desc.split(';').map(s => s.trim()).filter(s => s);
+        this.pendingClarifications = [];
+        this.partialDescriptionItems = [];
+
+        items.forEach(item => {
+            if (!item.includes(',') && !item.match(/\d+/)) {
+                // No quantity found
+                this.pendingClarifications.push(item);
+            } else {
+                this.partialDescriptionItems.push(item);
+            }
+        });
+
+        if (this.pendingClarifications.length > 0) {
+            this.clarifyIndex = 0;
+            this.inClarificationMode = true;
+            this.askClarification();
+        } else {
+            this.answers['description'] = this.partialDescriptionItems.join('; ');
+            this.currentStep++;
+            this.submitEntry();
+        }
+    }
+
+    askClarification() {
+        if (this.clarifyIndex >= this.pendingClarifications.length) {
+            this.answers['description'] = this.partialDescriptionItems.join('; ');
+            this.currentStep++;
+            this.submitEntry();
+            return;
+        }
+
+        const item = this.pendingClarifications[this.clarifyIndex];
+        this.addMessage(`How many ${item}? (e.g., "100g" or "2" or "10cm*10cm")`);
+    }
+
+    handleClarificationInput(input) {
+        const item = this.pendingClarifications[this.clarifyIndex];
+        const normalized = this.normalizeClarificationAnswer(item, input);
+        this.partialDescriptionItems.push(normalized);
+        this.addMessage(input, 'user');
+
+        this.clarifyIndex++;
+        if (this.clarifyIndex >= this.pendingClarifications.length) {
+            this.inClarificationMode = false;
+            this.answers['description'] = this.partialDescriptionItems.join('; ');
+            this.currentStep++;
+            this.submitEntry();
+        } else {
+            this.askClarification();
+        }
+        this.chatInput.value = '';
+    }
+
+    normalizeClarificationAnswer(item, input) {
+        const qty = input.trim();
+        if (qty.includes(item) || item.includes(qty)) {
+            return `${item}, ${qty}`;
+        }
+        if (qty.startsWith(item) || qty.endsWith(item)) {
+            return `${item}, ${qty.replace(item, '').trim()}`;
+        }
+        return `${item}, ${qty}`;
+    }
+
+    async submitEntry() {
+        if (this.isSubmitting) return;
+        this.isSubmitting = true;
+
+        if (!this.imageFile) {
+            this.addMessage('⚠️ Image is required. Please restart and upload a meal photo.', 'bot');
+            this.isSubmitting = false;
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('day', this.answers.day);
+        formData.append('name', this.answers.name);
+        formData.append('age', this.answers.age);
+        formData.append('description', this.answers.description);
+        formData.append('image', this.imageFile);
+
+        const loadingMsg = this.addMessage('📤 Saving your meal entry...', 'bot', true);
 
         try {
-            // Call the API
-            const response = await fetch('/api/search-food', {
+            const response = await fetch('/api/meal-entry', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ food_input: foodInput })
+                body: formData
             });
 
             const result = await response.json();
 
             if (!response.ok) {
-                // More helpful error messages
-                let errorMsg = result.error || 'Unable to find food information';
-                if (errorMsg.includes('No foods found')) {
-                    errorMsg += '\n\nTry being more specific (e.g., "chicken breast" instead of just "chicken")';
-                }
-                this.updateMessage(loadingMsg, `❌ ${errorMsg}`);
+                this.updateMessage(loadingMsg, `❌ ${result.error || 'Failed to save entry'}`);
+                this.isSubmitting = false;
                 return;
             }
 
-            // Extract nutrition data
-            const nutrition = result.nutrition;
-            
-            // Check if nutrition data is actually valid (not all zeros)
-            if (nutrition.carbs === 0 && nutrition.protein === 0 && nutrition.fat === 0) {
-                this.updateMessage(loadingMsg, `⚠️ Found "${nutrition.food_name}" but nutrition data appears incomplete.\n\nThis might be a data limitation with the USDA database for this item. Try a different food or variation.`);
-                return;
-            }
-            
-            this.addFoodToDaily(nutrition);
-
-            // Generate friendly response
-            const responseMsg = this.generateFoodResponse(nutrition);
-            this.updateMessage(loadingMsg, responseMsg);
-
-            // Add to conversation history
-            this.conversationHistory.push({
-                input: foodInput,
-                nutrition: nutrition,
-                timestamp: new Date()
-            });
-
-            // Auto-update analyze button status
-            this.updateAnalyzeButtonStatus();
-            
-            this.saveData();
+            this.updateMessage(loadingMsg, '✅ Entry saved successfully!');
+            this.addProfile(result);
+            this.resetFlow();
 
         } catch (error) {
             console.error('Error:', error);
-            this.updateMessage(loadingMsg, '❌ Error processing food. Please try again.');
+            this.updateMessage(loadingMsg, '❌ Error saving entry. Please try again.');
+            this.isSubmitting = false;
         }
-    }
-
-    generateFoodResponse(nutrition) {
-        return `
-✅ <strong>${nutrition.food_name}</strong>
-
-<div class="food-item-display">
-    <div class="food-name">${nutrition.quantity}${nutrition.unit} added</div>
-    <div class="nutrition-row">
-        <span>Carbs:</span>
-        <span>${nutrition.carbs}g</span>
-    </div>
-    <div class="nutrition-row">
-        <span>Protein:</span>
-        <span>${nutrition.protein}g</span>
-    </div>
-    <div class="nutrition-row">
-        <span>Fat:</span>
-        <span>${nutrition.fat}g</span>
-    </div>
-</div>
-
-Your daily totals have been updated. Keep tracking!
-        `;
-    }
-
-    addFoodToDaily(nutrition) {
-        this.dailyNutrition.carbs += nutrition.carbs;
-        this.dailyNutrition.protein += nutrition.protein;
-        this.dailyNutrition.fat += nutrition.fat;
-
-        // Round to 2 decimal places
-        this.dailyNutrition.carbs = Math.round(this.dailyNutrition.carbs * 100) / 100;
-        this.dailyNutrition.protein = Math.round(this.dailyNutrition.protein * 100) / 100;
-        this.dailyNutrition.fat = Math.round(this.dailyNutrition.fat * 100) / 100;
-
-        this.updateDisplay();
-        this.saveData();
-    }
-
-    updateDisplay() {
-        this.carbsDisplay.textContent = this.dailyNutrition.carbs.toFixed(1);
-        this.proteinDisplay.textContent = this.dailyNutrition.protein.toFixed(1);
-        this.fatDisplay.textContent = this.dailyNutrition.fat.toFixed(1);
     }
 
     addMessage(text, sender = 'bot', isLoading = false) {
@@ -414,8 +349,6 @@ Your daily totals have been updated. Keep tracking!
 
         messageDiv.appendChild(contentDiv);
         this.messagesContainer.appendChild(messageDiv);
-
-        // Scroll to bottom
         this.messagesContainer.scrollTop = this.messagesContainer.scrollHeight;
 
         return messageDiv;
@@ -427,254 +360,208 @@ Your daily totals have been updated. Keep tracking!
         messageElement.classList.remove('loading');
     }
 
-    async handleAnalyze() {
-        // Validate user info - provide specific guidance
-        const missingFields = [];
+    resetFlow() {
+        this.currentStep = 0;
+        this.answers = {};
+        this.imageFile = null;
+        this.pendingClarifications = [];
+        this.clarifyIndex = -1;
+        this.partialDescriptionItems = [];
+        this.inClarificationMode = false;
+        this.isSubmitting = false;
+        this.chatInput.value = '';
+        this.imageInput.value = '';
+        this.uploadBtn.style.display = 'none';
+        this.chatInput.style.display = 'block';
+        this.startConversation();
+    }
+
+    addProfile(entry) {
+        const day = entry.day.replace('day', 'Day');
+        const dayNum = parseInt(day.replace('Day', ''));
         
-        if (!this.userInfo.gender) missingFields.push('Gender');
-        if (!this.userInfo.age) missingFields.push('Age');
-        if (!this.userInfo.height) missingFields.push('Height');
-        if (!this.userInfo.weight) missingFields.push('Weight');
-        if (!this.userInfo.activity || this.userInfo.activity === '') missingFields.push('Activity Level');
-        if (!this.userInfo.diet || this.userInfo.diet === '') missingFields.push('Diet Plan');
-        if (!this.userInfo.preference || this.userInfo.preference === '') missingFields.push('Food Preference');
+        // Count entries for this day
+        const dayEntries = this.profiles.filter(p => p.day === day);
+        const entryNum = dayEntries.length + 1;
+        
+        const timestamp = new Date().toLocaleTimeString('en-US', { 
+            hour: '2-digit', 
+            minute: '2-digit', 
+            second: '2-digit',
+            hour12: false 
+        });
+        
+        const profile = {
+            day: day,
+            name: entry.name,
+            age: entry.age,
+            description: entry.description,
+            image_path: entry.image_path,
+            title: `${day.toLowerCase()}-${entryNum}, ${timestamp}`,
+            timestamp: Date.now()
+        };
 
-        if (missingFields.length > 0) {
-            this.addMessage(`📋 Missing information needed:\n• ${missingFields.join('\n• ')}\n\nPlease fill in the form on the left, then try again.`, 'bot');
+        this.profiles.push(profile);
+        this.saveProfiles();
+        this.renderProfiles();
+    }
+
+    loadProfiles() {
+        const saved = localStorage.getItem('mealProfiles');
+        this.profiles = saved ? JSON.parse(saved) : [];
+    }
+
+    saveProfiles() {
+        localStorage.setItem('mealProfiles', JSON.stringify(this.profiles));
+    }
+
+    renderProfiles() {
+        if (!this.profilesList) return;
+
+        if (this.profiles.length === 0) {
+            this.profilesList.innerHTML = '<div class="empty-state">No entries yet. Complete a round to see it here.</div>';
             return;
         }
 
-        // Check if at least some food has been logged
-        if (this.dailyNutrition.carbs === 0 && this.dailyNutrition.protein === 0 && this.dailyNutrition.fat === 0) {
-            this.addMessage('🍽️ No food logged yet. Please add some food items first, then I can give you recommendations!', 'bot');
-            return;
-        }
+        // Group profiles by day
+        const groupedByDay = {
+            'Day3': [],
+            'Day2': [],
+            'Day1': []
+        };
 
-        const loadingMsg = this.addMessage('📊 Analyzing your nutrition and generating personalized recommendations...', 'bot', true);
+        this.profiles.forEach((profile, originalIndex) => {
+            groupedByDay[profile.day].push({ profile, originalIndex });
+        });
 
-        try {
-            const response = await fetch('/api/calculate-recommendation', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    user_info: this.userInfo,
-                    daily_nutrition: this.dailyNutrition
-                })
-            });
-
-            let result;
-            if (response.headers.get('content-type')?.includes('application/json')) {
-                result = await response.json();
-            } else {
-                const text = await response.text();
-                if (!response.ok) {
-                    this.updateMessage(loadingMsg, `❌ Error (${response.status}): ${text?.slice(0, 300) || 'Unable to generate recommendation'}`);
-                    return;
+        // Sort within each day by entry number descending
+        Object.keys(groupedByDay).forEach(day => {
+            groupedByDay[day].sort((a, b) => {
+                const aMatch = a.profile.title.match(/day\d+-(\d+)/);
+                const bMatch = b.profile.title.match(/day\d+-(\d+)/);
+                if (aMatch && bMatch) {
+                    return parseInt(bMatch[1]) - parseInt(aMatch[1]);
                 }
-                // Fallback wrapper if server returned plain text success
-                result = { recommendation: null, raw: text };
-            }
-
-            if (!response.ok) {
-                this.updateMessage(loadingMsg, `❌ Error: ${result?.error || 'Unable to generate recommendation'}`);
-                return;
-            }
-
-            const rec = result.recommendation;
-            const responseMsg = this.generateRecommendationResponse(rec);
-            this.updateMessage(loadingMsg, responseMsg);
-
-            // Store recommendation for further use
-            sessionStorage.setItem('lastRecommendation', JSON.stringify(rec));
-
-        } catch (error) {
-            console.error('Error:', error);
-            this.updateMessage(loadingMsg, '❌ Error generating recommendation. Please try again.');
-        }
-    }
-
-    updateAnalyzeButtonStatus() {
-        // Enable/disable button based on current state
-        const hasUserInfo = this.userInfo.gender && this.userInfo.age && this.userInfo.height && this.userInfo.weight;
-        const hasFoodLogged = this.dailyNutrition.carbs > 0 || this.dailyNutrition.protein > 0 || this.dailyNutrition.fat > 0;
-        
-        if (hasUserInfo && hasFoodLogged) {
-            this.analyzeBtn.style.opacity = '1';
-            this.analyzeBtn.style.cursor = 'pointer';
-            this.analyzeBtn.title = 'Ready! Click to get recommendations';
-        } else {
-            this.analyzeBtn.style.opacity = '0.7';
-            this.analyzeBtn.style.cursor = 'not-allowed';
-            
-            if (!hasUserInfo) {
-                this.analyzeBtn.title = 'Please fill in your personal info first';
-            } else {
-                this.analyzeBtn.title = 'Please add at least one food item first';
-            }
-        }
-    }
-
-    generateRecommendationResponse(rec) {
-        // Generate multiple recommendation solutions
-        let allSolutionsHTML = '';
-        
-        if (rec.results.length > 0) {
-            rec.results.forEach((result, index) => {
-                const [foods, carbSup, proteinSup, fatSup] = result;
-                
-                let foodList = '';
-                if (foods.length > 0) {
-                    foodList = foods.map(f => {
-                        const meshLink = f.mesh 
-                            ? `<br><a href="/download-stl/${f.mesh}" download class="btn-download" style="margin-left: 0px; margin-top: 4px; display: inline-block;">📥 Download STL</a>`
-                            : '';
-                        const dimensions = f.x && f.y && f.z 
-                            ? `<span style="font-size: 11px; color: var(--muted); margin-left: 8px;">(${f.x}mm × ${f.y}mm × ${f.z}mm)</span>`
-                            : '';
-                        return `<li>${f.name}: ${f.gram}g ${dimensions}${meshLink}</li>`;
-                    }).join('');
-                } else {
-                    foodList = '<li>No specific recommendations at this time</li>';
-                }
-
-                const supplementInfo = `
-<div style="margin-top: 12px; padding: 10px; background: #f0f0f0; border-left: 3px solid var(--accent); border-radius: 4px; font-size: 12px;">
-    <strong>Supplement Totals:</strong><br>
-    Carbs: <strong>${carbSup}g</strong> | Protein: <strong>${proteinSup}g</strong> | Fat: <strong>${fatSup}g</strong>
-</div>`;
-
-                allSolutionsHTML += `
-<div style="margin: 16px 0; padding: 14px; background: #ffffff; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
-    <div style="font-weight: 700; margin-bottom: 12px; color: var(--accent); font-size: 15px;">💡 Option ${index + 1}</div>
-    <div style="margin-bottom: 12px;">
-        <div style="font-weight: 600; font-size: 13px; margin-bottom: 8px; color: var(--text);">Recommended Foods:</div>
-        <ul style="margin: 0; padding-left: 20px; font-size: 13px; color: var(--text-secondary);">
-            ${foodList}
-        </ul>
-    </div>
-    ${supplementInfo}
-</div>`;
+                return 0;
             });
-        } else {
-            allSolutionsHTML = '<div style="padding: 14px; background: #ffffff; border: 1px solid var(--border); border-radius: 8px; text-align: center; color: var(--muted);">No specific food recommendations at this time</div>';
-        }
+        });
 
-        return `
-📊 <strong style="font-size: 16px;">Your Nutrition Recommendation</strong>
+        this.profilesList.innerHTML = '';
+        
+        // Render Day 3, Day 2, Day 1 in order
+        ['Day3', 'Day2', 'Day1'].forEach(dayKey => {
+            const dayProfiles = groupedByDay[dayKey];
+            if (dayProfiles.length === 0) return;
 
-<div style="margin: 14px 0; padding: 14px; background: #ffffff; border: 1px solid var(--border); border-radius: 10px;">
-    <div style="margin-bottom: 14px;">
-        <div style="font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">Daily Energy Goal</div>
-        <div style="font-size: 20px; font-weight: 700; color: var(--accent);">${rec.calories} kcal</div>
-    </div>
-    
-    <div style="overflow-x: auto;">
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-            <thead>
-                <tr style="background: #f9fafb; border-bottom: 2px solid var(--border);">
-                    <th style="padding: 10px 8px; text-align: left; font-weight: 600; color: var(--text);">Nutrient</th>
-                    <th style="padding: 10px 8px; text-align: right; font-weight: 600; color: var(--text);">Target</th>
-                    <th style="padding: 10px 8px; text-align: right; font-weight: 600; color: var(--text);">Current</th>
-                    <th style="padding: 10px 8px; text-align: right; font-weight: 600; color: var(--text);">Need</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr style="border-bottom: 1px solid var(--border);">
-                    <td style="padding: 10px 8px;">🥔 Carbs</td>
-                    <td style="padding: 10px 8px; text-align: right; font-weight: 600;">${rec.carbohydrate_intake}g</td>
-                    <td style="padding: 10px 8px; text-align: right;">${this.dailyNutrition.carbs}g</td>
-                    <td style="padding: 10px 8px; text-align: right; font-weight: 600; color: ${rec.carbohydrate_needed <= 0 ? '#22c55e' : 'var(--accent)'};">${rec.carbohydrate_needed}g</td>
-                </tr>
-                <tr style="border-bottom: 1px solid var(--border);">
-                    <td style="padding: 10px 8px;">🍗 Protein</td>
-                    <td style="padding: 10px 8px; text-align: right; font-weight: 600;">${rec.protein_intake}g</td>
-                    <td style="padding: 10px 8px; text-align: right;">${this.dailyNutrition.protein}g</td>
-                    <td style="padding: 10px 8px; text-align: right; font-weight: 600; color: ${rec.protein_needed <= 0 ? '#22c55e' : 'var(--accent)'};">${rec.protein_needed}g</td>
-                </tr>
-                <tr>
-                    <td style="padding: 10px 8px;">🥑 Fat</td>
-                    <td style="padding: 10px 8px; text-align: right; font-weight: 600;">${rec.fat_intake}g</td>
-                    <td style="padding: 10px 8px; text-align: right;">${this.dailyNutrition.fat}g</td>
-                    <td style="padding: 10px 8px; text-align: right; font-weight: 600; color: ${rec.fat_needed <= 0 ? '#22c55e' : 'var(--accent)'};">${rec.fat_needed}g</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
-</div>
+            const dayGroup = document.createElement('div');
+            dayGroup.className = 'day-group';
 
-<div style="margin: 18px 0 0 0; padding-top: 16px; border-top: 2px solid var(--border);">
-    <div style="font-weight: 600; color: var(--text); font-size: 14px; margin-bottom: 12px;">🍽️ Suggested Food Combinations</div>
-    ${allSolutionsHTML}
-</div>
+            const dayHeader = document.createElement('div');
+            dayHeader.className = 'day-group-header';
+            dayHeader.textContent = dayKey.replace('Day', 'Day ');
+            dayGroup.appendChild(dayHeader);
 
-<div style="padding: 12px; background: rgba(34, 197, 94, 0.08); border-left: 4px solid #22c55e; border-radius: 6px; font-size: 13px; color: var(--text-secondary);">
-    <strong style="color: #22c55e;">✓ Keep tracking</strong> your meals to reach your daily targets! 🎯
-</div>
-        `;
+            const cardsContainer = document.createElement('div');
+            cardsContainer.className = 'day-group-cards';
+
+            dayProfiles.forEach(({ profile, originalIndex }) => {
+                const card = document.createElement('div');
+            card.className = 'profile-card';
+
+            const content = document.createElement('div');
+            content.className = 'profile-content';
+
+            const title = document.createElement('div');
+            title.className = 'profile-title';
+            title.textContent = profile.title;
+
+            const meta = document.createElement('div');
+            meta.className = 'profile-meta';
+            meta.textContent = `${profile.name}, ${profile.age} years`;
+
+            const body = document.createElement('div');
+            body.className = 'profile-body';
+
+            if (profile.image_path) {
+                const thumb = document.createElement('img');
+                thumb.className = 'profile-thumb';
+                thumb.src = profile.image_path;
+                thumb.alt = 'Meal photo';
+                body.appendChild(thumb);
+            }
+
+            const desc = document.createElement('div');
+            desc.style.marginTop = '6px';
+            desc.innerHTML = profile.description.split(';').map(s => s.trim()).join('<br>');
+            body.appendChild(desc);
+
+            content.appendChild(title);
+            content.appendChild(meta);
+            content.appendChild(body);
+            card.appendChild(content);
+
+            const actions = document.createElement('div');
+            actions.className = 'profile-actions';
+
+            const editBtn = document.createElement('button');
+            editBtn.className = 'btn-secondary';
+            editBtn.textContent = 'Edit';
+            editBtn.onclick = () => this.editProfile(originalIndex);
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'btn-secondary';
+            deleteBtn.textContent = 'Delete';
+            deleteBtn.onclick = () => this.deleteProfile(originalIndex);
+
+            actions.appendChild(editBtn);
+            actions.appendChild(deleteBtn);
+            card.appendChild(actions);
+
+            cardsContainer.appendChild(card);
+        });
+
+        dayGroup.appendChild(cardsContainer);
+        this.profilesList.appendChild(dayGroup);
+        });
     }
 
-    undoLast() {
-        if (this.conversationHistory.length === 0) {
-            this.addMessage('⚠️ Nothing to undo. No food entries found.', 'bot');
-            return;
-        }
-
-        // Get the last entry
-        const lastEntry = this.conversationHistory.pop();
-        const lastNutrition = lastEntry.nutrition;
-
-        // Subtract from daily totals
-        this.dailyNutrition.carbs -= lastNutrition.carbs;
-        this.dailyNutrition.protein -= lastNutrition.protein;
-        this.dailyNutrition.fat -= lastNutrition.fat;
-
-        // Ensure no negative values
-        this.dailyNutrition.carbs = Math.max(0, this.dailyNutrition.carbs);
-        this.dailyNutrition.protein = Math.max(0, this.dailyNutrition.protein);
-        this.dailyNutrition.fat = Math.max(0, this.dailyNutrition.fat);
-
-        // Round to 2 decimal places
-        this.dailyNutrition.carbs = Math.round(this.dailyNutrition.carbs * 100) / 100;
-        this.dailyNutrition.protein = Math.round(this.dailyNutrition.protein * 100) / 100;
-        this.dailyNutrition.fat = Math.round(this.dailyNutrition.fat * 100) / 100;
-
-        this.updateDisplay();
-        this.saveData();
-        this.updateAnalyzeButtonStatus();
-
-        this.addMessage(`↶ Undone: <strong>${lastNutrition.food_name}</strong> (${lastNutrition.quantity}${lastNutrition.unit}) has been removed from your daily totals.`, 'bot');
+    handleProfileAction(e) {
+        // Handled via onclick in renderProfiles
     }
 
-    clearAll() {
-        if (this.dailyNutrition.carbs === 0 && this.dailyNutrition.protein === 0 && this.dailyNutrition.fat === 0) {
-            this.addMessage('⚠️ Nothing to clear. No food entries found.', 'bot');
-            return;
+    editProfile(index) {
+        const profile = this.profiles[index];
+        if (!profile) return;
+        
+        const newDescription = prompt(`Edit meal description for "${profile.title}":`, profile.description);
+        if (newDescription !== null && newDescription.trim() !== '') {
+            profile.description = newDescription.trim();
+            this.saveProfiles();
+            this.renderProfiles();
+            this.addMessage('✓ Profile updated.', 'bot');
         }
-
-        // Confirm before clearing
-        const confirmed = confirm('Are you sure you want to clear all food entries? This cannot be undone.');
-        if (!confirmed) return;
-
-        this.dailyNutrition = { carbs: 0, protein: 0, fat: 0 };
-        this.conversationHistory = [];
-        this.updateDisplay();
-        this.saveData();
-        this.updateAnalyzeButtonStatus();
-        this.addMessage('✨ All food entries have been cleared. Your daily tracker has been reset!', 'bot');
     }
 
-    resetDaily() {
-        this.dailyNutrition = { carbs: 0, protein: 0, fat: 0 };
-        this.conversationHistory = [];
-        this.updateDisplay();
-        this.saveData();
-        this.addMessage('✨ Daily tracker has been reset. Start tracking your meals!', 'bot');
+    deleteProfile(index) {
+        if (confirm('Are you sure you want to delete this entry?')) {
+            this.profiles.splice(index, 1);
+            this.saveProfiles();
+            this.renderProfiles();
+            this.addMessage('✓ Entry deleted.', 'bot');
+        }
+    }
+
+    clearProfiles() {
+        if (confirm('Are you sure you want to clear all entries? This cannot be undone.')) {
+            this.profiles = [];
+            this.saveProfiles();
+            this.renderProfiles();
+            this.addMessage('✓ All entries cleared.', 'bot');
+        }
     }
 }
 
 // Initialize chatbot when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
-    window.chatbot = new NutritionChatbot();
+    window.mealChatbot = new MealIntakeChatbot();
 });

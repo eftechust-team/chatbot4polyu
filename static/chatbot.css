@@ -2,179 +2,183 @@
 
 .chatbot-container {
     display: grid;
-    grid-template-columns: 280px 1fr;
+    grid-template-columns: 1fr 520px;
     gap: 12px;
-    padding: 8px 12px;
-    max-width: 100%;
-    margin: 0;
+    padding: 12px;
+    max-width: 1400px;
+    margin: 0 auto;
     flex: 1;
-    height: calc(100vh - 70px);
+    min-height: calc(100vh - 70px);
+    align-items: start;
 }
 
-/* Sidebar Styles */
-.nutrition-sidebar {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    overflow-y: auto;
-}
-
-.sidebar-panel {
+.profiles-panel {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 16px;
+    border-radius: 12px;
+    padding: 14px;
     box-shadow: var(--shadow-sm);
 }
 
-.sidebar-panel h3 {
-    margin: 0 0 16px 0;
-    font-size: 14px;
-    font-weight: 600;
-    text-transform: uppercase;
-    color: var(--muted);
-    letter-spacing: 0.5px;
+.profiles-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
 }
 
-/* Nutrition Summary */
-.nutrition-summary {
+.profiles-header h3 {
+    margin: 0;
+    font-size: 16px;
+}
+
+.profiles-list {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 16px;
 }
 
-.nutrition-item {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    align-items: center;
+.day-group {
+    display: flex;
+    flex-direction: column;
     gap: 8px;
+}
+
+.day-group-header {
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--accent);
+    padding: 4px 0;
+    border-bottom: 2px solid var(--border);
+}
+
+.day-group-cards {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.profile-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
     padding: 12px;
     background: var(--bg-secondary);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    min-width: 200px;
+}
+
+.profile-meta {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.profile-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.profile-body {
+    font-size: 12px;
+}
+
+.profile-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 4px;
+}
+
+.profile-actions .btn-secondary {
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
+.empty-state {
+    text-align: center;
+    color: var(--muted);
+    padding: 12px;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    background: var(--bg-secondary);
+}
+
+@media (max-width: 900px) {
+    .chatbot-container {
+        grid-template-columns: 1fr;
+    }
+
+    .profiles-panel {
+        order: 2;
+    }
+}
+
+.choice-content {
+    padding-top: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+}
+
+.choice-buttons {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: flex-start;
+}
+
+.choice-chip {
+    padding: 6px 10px;
     border-radius: 10px;
     border: 1px solid var(--border);
-}
-
-.nutrition-item .label {
+    background: var(--bg-secondary);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-weight: 600;
     font-size: 13px;
-    color: var(--muted);
-    font-weight: 500;
 }
 
-.nutrition-item .value {
-    font-size: 20px;
-    font-weight: 700;
+.choice-chip:hover {
+    border-color: var(--accent);
     color: var(--accent);
 }
 
-.nutrition-item .unit {
-    font-size: 12px;
-    color: var(--muted);
+.choice-chip.active {
+    background: var(--accent);
+    color: white;
+    border-color: var(--accent);
 }
 
-/* User Info Form */
-.user-info-form {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-}
-
-.form-field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.form-field label {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
-}
-
-.form-field input[type="text"],
-.form-field input[type="number"],
-.form-field select {
-    padding: 10px 14px;
-    border: 1px solid var(--border);
+.choice-next-btn {
+    margin-left: auto;
+    padding: 6px 14px;
+    font-size: 13px;
+    background: var(--accent);
+    color: white;
+    border: none;
     border-radius: 10px;
-    font-size: 14px;
-    font-family: inherit;
-    background: var(--bg-secondary);
-    color: var(--text);
+    cursor: pointer;
     transition: all 0.2s;
 }
 
-.form-field input[type="text"]:focus,
-.form-field input[type="number"]:focus,
-.form-field select:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(255, 122, 61, 0.15);
+.choice-next-btn:hover {
+    background: var(--accent-2);
+    transform: translateY(-2px);
 }
 
-.radio-group-compact {
-    display: flex;
-    gap: 8px;
-}
 
-.radio-group-compact label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 13px;
-    cursor: pointer;
-    text-transform: none;
-    letter-spacing: normal;
-    font-weight: normal;
-}
 
-.radio-group-compact input[type="radio"] {
-    cursor: pointer;
-}
 
-/* Profile controls */
-.profile-controls {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 12px;
-}
-
-.profile-label {
-    font-size: 12px;
+.choice-prompt {
+    margin: 0;
     font-weight: 600;
-    color: var(--text);
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
-}
-
-.profile-row {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    gap: 6px;
-    align-items: center;
-}
-
-.profile-row select {
-    width: 100%;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-secondary);
-    color: var(--text);
-    font-size: 14px;
-}
-
-.profile-btn {
-    padding: 8px 10px;
-    font-size: 12px;
-}
-
-#save-profile-btn {
-    width: 100%;
-    padding: 8px 10px;
-    font-size: 12px;
 }
 
 /* Main Chat Area */
@@ -186,6 +190,8 @@
     border-radius: 12px;
     box-shadow: var(--shadow);
     overflow: hidden;
+    min-height: 520px;
+    max-height: calc(100vh - 120px);
 }
 
 .chat-header {
@@ -197,6 +203,16 @@
 .chat-header h2 {
     margin: 0 0 4px 0;
     font-size: 20px;
+}
+
+.messages-container {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: calc(100vh - 220px);
 }
 
 .chat-header p {
@@ -315,6 +331,13 @@
     display: flex;
     gap: 8px;
 }
+
+.input-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
 
 #food-input {
     flex: 1;
@@ -511,4 +534,36 @@
 .messages-container::-webkit-scrollbar-thumb:hover,
 .nutrition-sidebar::-webkit-scrollbar-thumb:hover {
     background: var(--muted);
+}
+
+/* Chat image previews */
+.image-preview img,
+.chat-image {
+    max-width: 220px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    display: block;
+    background: #fff;
+}
+
+.image-preview .caption {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+}
+
+/* Profile thumbnails */
+.profile-body {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.profile-thumb {
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #fff;
 }

@@ -13,137 +13,44 @@
 </head>
 
 <body>
-    <header>
-        <div class="brand">
-            <img src="/static/elevatefoods-logo.jpeg" alt="ELEVATEFOODS" class="brand-logo">
-        </div>
-    </header>
-
     <main>
         <div class="chatbot-container">
-            <!-- Sidebar with nutrition summary -->
-            <aside class="nutrition-sidebar">
-                <div class="sidebar-panel">
-                    <h3>Today's Intake</h3>
-                    <div class="nutrition-summary">
-                        <div class="nutrition-item">
-                            <span class="label">Carbs</span>
-                            <span class="value" id="carbs-total">0</span>
-                            <span class="unit">g</span>
-                        </div>
-                        <div class="nutrition-item">
-                            <span class="label">Protein</span>
-                            <span class="value" id="protein-total">0</span>
-                            <span class="unit">g</span>
-                        </div>
-                        <div class="nutrition-item">
-                            <span class="label">Fat</span>
-                            <span class="value" id="fat-total">0</span>
-                            <span class="unit">g</span>
-                        </div>
-                    </div>
-                    <div style="display: flex; gap: 8px; margin-top: 12px;">
-                        <button id="undo-btn" class="btn-secondary" style="flex: 1; padding: 8px; font-size: 12px;" title="Undo last food entry">↶ Undo</button>
-                        <button id="clear-btn" class="btn-secondary" style="flex: 1; padding: 8px; font-size: 12px;" title="Clear all food entries">✕ Clear All</button>
+            <section class="profiles-panel">
+                <div class="profiles-header">
+                    <h3>Saved Entries</h3>
+                    <div class="profiles-actions">
+                        <button id="clear-profiles-btn" class="btn-secondary" style="font-size: 12px; padding: 6px 10px;">Clear all</button>
                     </div>
                 </div>
-
-                <div class="sidebar-panel">
-                    <h3>Your Info</h3>
-                    <div class="profile-controls">
-                        <label class="profile-label">Saved Profiles</label>
-                        <div class="profile-row">
-                            <select id="profile-select">
-                                <option value="">Select...</option>
-                            </select>
-                            <button type="button" id="rename-profile-btn" class="btn-secondary profile-btn" title="Rename selected profile">Rename</button>
-                            <button type="button" id="delete-profile-btn" class="btn-secondary profile-btn" title="Delete selected profile">Delete</button>
-                        </div>
-                        <button type="button" id="save-profile-btn" class="btn-secondary" title="Save current answers as a profile">Save Profile</button>
-                    </div>
-                    <form id="user-info-form" class="user-info-form">
-                        <div class="form-field">
-                            <label>Gender</label>
-                            <div class="radio-group-compact">
-                                <label><input type="radio" name="gender" value="0"> M</label>
-                                <label><input type="radio" name="gender" value="1"> F</label>
-                            </div>
-                        </div>
-                        <div class="form-field">
-                            <label>Age</label>
-                            <input type="number" name="age" placeholder="Years">
-                        </div>
-                        <div class="form-field">
-                            <label>Height</label>
-                            <input type="number" name="height" placeholder="cm">
-                        </div>
-                        <div class="form-field">
-                            <label>Weight</label>
-                            <input type="number" name="weight" placeholder="kg">
-                        </div>
-                        <div class="form-field">
-                            <label>ACTIVITY LEVEL</label>
-                            <select name="activity">
-                                <option value="">Select...</option>
-                                <option value="0">Sedentary</option>
-                                <option value="1">Low Active</option>
-                                <option value="2">Active</option>
-                                <option value="3">Very Active</option>
-                            </select>
-                        </div>
-                        <div class="form-field">
-                            <label>Diet Plan</label>
-                            <select name="diet">
-                                <option value="">Select...</option>
-                                <option value="0">Balanced</option>
-                                <option value="1">Low Fat</option>
-                                <option value="2">Low Carb</option>
-                                <option value="3">High Protein</option>
-                            </select>
-                        </div>
-                        <div class="form-field">
-                            <label>Preference</label>
-                            <div class="radio-group-compact">
-                                <label><input type="radio" name="preference" value="0"> Meat-based</label>
-                                <label><input type="radio" name="preference" value="1"> Plant-based</label>
-                            </div>
-                        </div>
-                    </form>
+                <div id="profiles-list" class="profiles-list">
+                    <div class="empty-state">No entries yet. Complete a round to see it here.</div>
                 </div>
+            </section>
 
-                <button id="analyze-btn" class="btn-primary" style="width: 100%; margin-top: 20px;">Get Recommendations</button>
-            </aside>
-
-            <!-- Main chat area -->
             <section class="chatbot-main">
                 <div class="chat-header">
-                    <h2>Food Intake Tracker</h2>
-                    <p>Tell me what you eat and I'll track your nutrition</p>
+                    <h2>Meal Intake Log – 3-Day Track</h2>
+                    <p>I will ask you five quick questions: day (Day1/Day2/Day3), name, age, meal photo, and a short description.</p>
                 </div>
 
-                <div class="messages-container" id="messages-container">
-                    <div class="message bot-message">
-                        <div class="message-content">
-                            <p>Hello! 👋 I'm your nutrition assistant. Here's how to use me:</p>
-                            <p><strong>Step 1:</strong> Fill in your personal info on the left (optional for tracking, required for recommendations)</p>
-                            <p><strong>Step 2:</strong> Tell me what you ate! Examples: "100g chicken breast" or "1 medium apple"</p>
-                            <p><strong>Step 3:</strong> Click "Get Recommendations" to see your nutrition plan</p>
-                            <p>Let's get started! 🍽️</p>
-                        </div>
-                    </div>
-                </div>
+                <div class="messages-container" id="messages-container"></div>
 
                 <div class="input-area">
-                    <form id="food-input-form" class="food-input-form">
+                    <form id="chat-input-form" class="food-input-form">
                         <input 
                             type="text" 
-                            id="food-input" 
-                            placeholder="What did you eat? (e.g., 100g chicken breast, 1 apple)"
+                            id="chat-input" 
+                            placeholder="Type your answer here"
                             autocomplete="off"
                         >
-                        <button type="submit" class="btn-send">Send</button>
+                        <input type="file" id="image-input" accept="image/*" style="display: none;">
+                        <div class="input-actions">
+                            <button type="button" id="upload-btn" class="btn-secondary" style="display: none;">Upload photo</button>
+                            <button type="button" id="restart-btn" class="btn-secondary">Start over</button>
+                            <button type="submit" class="btn-send">Send</button>
+                        </div>
                     </form>
-                    <div class="input-hint">Press Enter or click Send</div>
+                    <div class="input-hint">I’ll guide you one question at a time.</div>
                 </div>
             </section>
         </div>

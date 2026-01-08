@@ -9,6 +9,8 @@ import json
 import io
 import requests
 import re
+from datetime import datetime
+from werkzeug.utils import secure_filename
 from datagov_api import get_datagov_client
 
 # export GOOGLE_APPLICATION_CREDENTIALS="food-ai-455507-e2a9c115814e.json"     
@@ -56,6 +58,9 @@ def _save_manifest(manifest):
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = "./static/uploads"
 bucket_name = "food-ai"
+
+# Ensure upload directory exists for meal photos
+os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
 def upload_to_gcs(bucket_name, source_file_name, destination_blob_name):
     try:
@@ -728,11 +733,82 @@ def nutrition_recommendation_display():
         if refresh: return redirect("/data_collection")
     return render_template("nutrition-recommendation.html", recommend_dict=recommend_dict)
 
+# Intake collection helpers
+def _normalize_day(day_raw):
+    day_key = (day_raw or '').strip().lower().replace(' ', '')
+    mapping = {
+        'day1': 'day1',
+        'day2': 'day2',
+        'day3': 'day3'
+    }
+    return mapping.get(day_key)
+
+def _save_upload(file_storage, day_key):
+    """Save an uploaded file and return the public path."""
+    safe_name = secure_filename(file_storage.filename or 'meal.jpg')
+    timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+    filename = f"{day_key}_{timestamp}_{safe_name}"
+    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+    file_storage.save(filepath)
+    return filepath.replace('\\', '/').replace('./', '/')
+
 # Chatbot routes
 @app.route('/chatbot', methods=["GET", "POST"])
 def chatbot():
     """Serve the chatbot interface"""
     return render_template("chatbot.html")
+
+@app.route('/api/meal-entry', methods=['POST'])
+def api_meal_entry():
+    """Collect day, name, age, meal image, and description."""
+    try:
+        day_raw = request.form.get('day', '')
+        name = (request.form.get('name') or '').strip()
+        age_raw = (request.form.get('age') or '').strip()
+        description = (request.form.get('description') or '').strip()
+        image = request.files.get('image')
+
+        errors = []
+
+        day_key = _normalize_day(day_raw)
+        if not day_key:
+            errors.append('day must be Day1, Day2, or Day3')
+
+        if not name:
+            errors.append('name is required')
+
+        try:
+            age_val = int(age_raw)
+            if age_val <= 0:
+                raise ValueError
+        except Exception:
+            errors.append('age must be a positive number')
+            age_val = None
+
+        if not description:
+            errors.append('description is required')
+
+        if not image or image.filename == '':
+            errors.append('meal image is required')
+        elif not image.mimetype.startswith('image/'):
+            errors.append('file must be an image')
+
+        if errors:
+            return jsonify({'error': '; '.join(errors)}), 400
+
+        saved_path = _save_upload(image, day_key)
+
+        return jsonify({
+            'success': True,
+            'day': day_key,
+            'name': name,
+            'age': age_val,
+            'description': description,
+            'image_path': saved_path
+        }), 200
+    except Exception as exc:
+        print(f"Error in api_meal_entry: {exc}")
+        return jsonify({'error': 'Unable to save entry right now.'}), 500
 
 @app.route('/api/search-food', methods=['POST'])
 def api_search_food():
@@ -976,5 +1052,6 @@ def health():
  
 # main driver function
 if __name__ == '__main__':
-    # Run on 0.0.0.0 to allow external access (Cloudflare tunnel, network access, etc.)
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    # Respect PORT env if provided (default 5000)
+    port = int(os.getenv('PORT', '5000'))
+    app.run(host="0.0.0.0", port=port, debug=True)
